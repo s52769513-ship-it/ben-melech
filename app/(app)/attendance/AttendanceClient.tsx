@@ -14,6 +14,7 @@ import {
 import {
   createMissingScoresAction,
   createScoreWithValue,
+  getSederReport,
   updateScoreBoolean,
   updateScoreNumber,
 } from "./actions";
@@ -50,6 +51,7 @@ import {
 } from "lucide-react";
 import { useSettings } from "@/lib/settings-context";
 import { usePendingEdits } from "@/lib/use-pending-edits";
+import { buildSederWorkbook } from "@/lib/seder-report";
 import * as XLSX from "xlsx";
 
 type Exam = { id: string; parasha: string; exam_date: string | null };
@@ -596,6 +598,8 @@ export default function AttendanceClient({
   const [showMissingModal, setShowMissingModal] = useState(false);
   const [creatingMissing, startCreatingMissing] = useTransition();
   const [rechecking, startRechecking] = useTransition();
+  const [loadingReport, startReport] = useTransition();
+  const [reportError, setReportError] = useState<string | null>(null);
   const [missingResult, setMissingResult] = useState<
     { examId: string; kind: "ok"; n: number } | { examId: string; kind: "error" } | null
   >(null);
@@ -834,6 +838,32 @@ export default function AttendanceClient({
     XLSX.writeFile(wb, `${title}_נוכחות.xlsx`);
   }
 
+  // Per-bochur Excel: which weeks of the zman he attended the seder. Covers
+  // every parasha whichever one is open, under the same filters as the table
+  // (except "רק 0 נקודות", which is about a single parasha).
+  function downloadSederReport() {
+    setReportError(null);
+    startReport(async () => {
+      try {
+        const report = await getSederReport();
+        const rows = report.students.filter(
+          (s) =>
+            isStudentVisible({ coordinator_id: s.coordinator?.id, group_id: s.group_id }) &&
+            (!coordinatorFilter || s.coordinator?.name === coordinatorFilter) &&
+            (!cityFilter || s.city === cityFilter) &&
+            (!nameSearch || `${s.first_name} ${s.last_name}`.includes(nameSearch))
+        );
+        if (rows.length === 0) {
+          setReportError("אין בחורים להורדה לפי הסינון הנוכחי");
+          return;
+        }
+        XLSX.writeFile(buildSederWorkbook({ exams: report.exams, students: rows }), "השתתפות-בסדר-לפי-בחור.xlsx");
+      } catch {
+        setReportError("הורדת הדוח נכשלה, אפשר לנסות שוב");
+      }
+    });
+  }
+
   // Build clean table-only HTML shared by print + PDF export
   function buildTableHtml() {
     if (!isAll && !selectedExam) return "";
@@ -988,6 +1018,14 @@ export default function AttendanceClient({
             <Download size={15} /> Excel
           </button>
           <button
+            onClick={downloadSederReport}
+            disabled={loadingReport}
+            title="באילו שבועות כל בחור השתתף בסדר, בכל פרשיות הזמן"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 transition-colors disabled:opacity-60 disabled:cursor-progress"
+          >
+            <Download size={15} /> {loadingReport ? "מכין דוח…" : "Excel לפי בחור"}
+          </button>
+          <button
             onClick={downloadPDF}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition-colors"
           >
@@ -1000,6 +1038,9 @@ export default function AttendanceClient({
             <Printer size={15} /> הדפסה
           </button>
         </div>
+        {reportError && (
+          <p role="alert" className="basis-full text-sm text-red-700">{reportError}</p>
+        )}
       </div>
 
       {/* Exam header + progress */}
