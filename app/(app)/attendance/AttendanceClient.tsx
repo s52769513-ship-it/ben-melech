@@ -112,7 +112,7 @@ function CheckboxCell({
   return (
     <button
       onClick={() => onToggle(scoreId, field, !value)}
-      className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center text-lg transition-all ${
+      className={`mx-auto w-8 h-8 rounded-lg border-2 flex items-center justify-center text-lg transition-all ${
         value
           ? "bg-[#1e3a5f] border-[#1e3a5f] text-white"
           : "border-gray-300 text-transparent hover:border-gray-400"
