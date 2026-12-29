@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import {
   ArrowRight, Phone, MapPin, Mail, CreditCard,
-  User, GraduationCap, MessageSquare, Wallet,
+  User, MessageSquare, Wallet,
 } from "lucide-react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BlockSkeleton } from "@/components/Skeletons";
+import CoordinatorStudents from "@/components/CoordinatorStudents";
+import { getSession } from "@/lib/auth";
 import {
   getCoordinator,
   getStudents,
@@ -57,14 +59,35 @@ async function CoordinatorDetailContent({
 }) {
   const { id } = await params;
 
-  const [coordinator, students, finances, inquiries] = await Promise.all([
+  // The profile holds ID, bank and salary details: the admin sees every one, a
+  // משפיע only his own.
+  const session = await getSession();
+  const isAdmin = session === "ADMIN";
+  if (!isAdmin && session !== id) redirect("/");
+
+  const [coordinator, allStudents, finances, inquiries] = await Promise.all([
     getCoordinator(id),
-    getStudents({ coordinator: id }),
+    getStudents(),
     getFinancesByCoordinator(id),
     getInquiriesByCoordinator(id),
   ]);
 
   if (!coordinator) notFound();
+
+  const students = allStudents.filter((s) => s.coordinator_id === id);
+  const candidates = isAdmin
+    ? allStudents
+        .filter((s) => s.coordinator_id !== id)
+        .map((s) => ({
+          id: s.id,
+          first_name: s.first_name,
+          last_name: s.last_name,
+          city: s.city,
+          group_id: s.group_id,
+          linked: !!s.coordinator_id,
+          coordinator_name: s.coordinator?.name ?? null,
+        }))
+    : [];
 
   const totalPaid = finances.reduce((acc, f) => acc + (f.amount ?? 0), 0);
 
@@ -77,14 +100,16 @@ async function CoordinatorDetailContent({
   return (
     <div className="p-8">
       <div className="mb-6">
-        <Link
-          href="/coordinators"
-          className="flex items-center gap-1 text-blue-600 hover:underline text-sm mb-4"
-        >
-          <ArrowRight size={14} />
-          חזרה למשפיעים
-        </Link>
-        <h1 className="text-3xl font-bold text-[#1e3a5f]">{coordinator.name}</h1>
+        {isAdmin && (
+          <Link
+            href="/coordinators"
+            className="flex items-center gap-1 text-blue-600 hover:underline text-sm mb-4"
+          >
+            <ArrowRight size={14} />
+            חזרה למשפיעים
+          </Link>
+        )}
+        <h1 className="text-3xl font-bold text-[#1e3a5f]">{coordinator.name || "ללא שם"}</h1>
         <p className="text-gray-500 mt-1">פרופיל משפיע</p>
       </div>
 
@@ -144,49 +169,21 @@ async function CoordinatorDetailContent({
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-xl border border-gray-200 p-6">
-            <h2 className="text-lg font-semibold text-[#1e3a5f] mb-4 flex items-center gap-2">
-              <GraduationCap size={18} />
-              בחורים ({students.length})
-            </h2>
-            {students.length > 0 ? (
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr>
-                    <th className="text-right px-3 py-2 font-medium text-gray-500">שם</th>
-                    <th className="text-right px-3 py-2 font-medium text-gray-500">עיר</th>
-                    <th className="text-right px-3 py-2 font-medium text-gray-500">ישיבה</th>
-                    <th className="text-right px-3 py-2 font-medium text-gray-500">מסלול</th>
-                    <th className="px-3 py-2"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {students.map((student) => (
-                    <tr key={student.id} className="hover:bg-gray-50">
-                      <td className="px-3 py-2.5 font-medium text-gray-800">
-                        {student.first_name} {student.last_name}
-                      </td>
-                      <td className="px-3 py-2.5 text-gray-500">{student.city ?? "—"}</td>
-                      <td className="px-3 py-2.5 text-gray-500">{student.yeshiva ?? "—"}</td>
-                      <td className="px-3 py-2.5 text-gray-500">{student.track ?? "—"}</td>
-                      <td className="px-3 py-2.5">
-                        <Link
-                          href={`/students/${student.id}`}
-                          className="text-blue-600 hover:underline text-xs"
-                        >
-                          פרופיל
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="text-gray-400 text-sm text-center py-6">
-                אין בחורים משויכים למשפיע זה
-              </p>
-            )}
-          </div>
+          <CoordinatorStudents
+            coordinatorId={coordinator.id}
+            coordinatorName={coordinator.name || "ללא שם"}
+            students={students.map((s) => ({
+              id: s.id,
+              first_name: s.first_name,
+              last_name: s.last_name,
+              city: s.city,
+              yeshiva: s.yeshiva,
+              track: s.track,
+              group_id: s.group_id,
+            }))}
+            candidates={candidates}
+            canEdit={isAdmin}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-xl border border-gray-200 p-6">

@@ -411,27 +411,38 @@ export async function getCoordinator(id: string): Promise<Coordinator | null> {
   return coordinators.find((c) => c.id === id) ?? null;
 }
 
+const COORDINATOR_FIELDS: Record<string, string> = {
+  name: "שם רכז",
+  phone: "טלפון",
+  city: "עיר copy",
+  bank: "בנק",
+  branch_number: "סניף",
+  account_number: "חשבון",
+  id_number: "ת.ז.",
+  email: "מייל",
+  notes: "הערות",
+  monthly_salary: "סכום משכורת חודשי",
+};
+
 export async function updateCoordinator(
   id: string,
   data: Record<string, unknown>
 ): Promise<void> {
-  const fieldMap: Record<string, string> = {
-    name: "שם רכז",
-    phone: "טלפון",
-    city: "עיר copy",
-    bank: "בנק",
-    branch_number: "סניף",
-    account_number: "חשבון",
-    id_number: "ת.ז.",
-    email: "מייל",
-    notes: "הערות",
-    monthly_salary: "סכום משכורת חודשי",
-  };
   const fields: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (fieldMap[k]) fields[fieldMap[k]] = v;
+    if (COORDINATOR_FIELDS[k]) fields[COORDINATOR_FIELDS[k]] = v;
   }
   await patchRecord(TABLES.COORDINATORS, id, fields);
+}
+
+// Blank boxes are left out, so only what was filled in is written.
+export async function createCoordinator(data: Record<string, unknown>): Promise<void> {
+  const fields: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v === null || v === undefined || v === "") continue;
+    if (COORDINATOR_FIELDS[k]) fields[COORDINATOR_FIELDS[k]] = v;
+  }
+  await createRecord(TABLES.COORDINATORS, fields);
 }
 
 // ─── Students ────────────────────────────────────────────────────────────────
