@@ -1,11 +1,12 @@
 "use client";
 
-import { useOptimistic, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Phone, MapPin, ChevronLeft } from "lucide-react";
+import { Phone, MapPin, Pencil, Plus, Search } from "lucide-react";
 import EditModal from "@/components/EditModal";
-import { updateCoordinator } from "@/app/(app)/coordinators/actions";
+import { useSettings } from "@/lib/settings-context";
+import { createCoordinator, updateCoordinator } from "@/app/(app)/coordinators/actions";
 
 type Coordinator = {
   id: string;
@@ -36,7 +37,12 @@ type FormState = {
 
 interface Props {
   coordinators: Coordinator[];
-  studentCountMap: Record<string, number>;
+  students: {
+    coordinator_id: string | null;
+    group_id: string | null;
+    total_exams: number | null;
+    total_sedarim: number | null;
+  }[];
   inquiryCountMap: Record<string, number>;
 }
 
@@ -55,37 +61,65 @@ function toForm(c: Coordinator): FormState {
   };
 }
 
-export default function CoordinatorsTable({ coordinators, studentCountMap, inquiryCountMap }: Props) {
+const EMPTY_FORM: FormState = {
+  name: "",
+  phone: "",
+  city: "",
+  email: "",
+  id_number: "",
+  bank: "",
+  branch_number: "",
+  account_number: "",
+  monthly_salary: "",
+  notes: "",
+};
+
+export default function CoordinatorsTable({ coordinators, students, inquiryCountMap }: Props) {
   const router = useRouter();
+  const { settings, isStudentVisible } = useSettings();
   const [isPending, startTransition] = useTransition();
-  // Saved values show up straight away; the server refresh replaces them.
-  const [rows, applyOptimistic] = useOptimistic(
-    coordinators,
-    (state: Coordinator[], edited: Coordinator) =>
-      state.map((c) => (c.id === edited.id ? edited : c))
+  const [search, setSearch] = useState("");
+  // The משפיע being edited, or "new" while adding one.
+  const [editing, setEditing] = useState<Coordinator | "new" | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [error, setError] = useState("");
+
+  const stats = useMemo(() => {
+    const map = new Map<string, { count: number; exams: number; sedarim: number }>();
+    students.forEach((s) => {
+      if (!s.coordinator_id || !isStudentVisible({ group_id: s.group_id })) return;
+      const entry = map.get(s.coordinator_id) ?? { count: 0, exams: 0, sedarim: 0 };
+      entry.count += 1;
+      entry.exams += s.total_exams ?? 0;
+      entry.sedarim += s.total_sedarim ?? 0;
+      map.set(s.coordinator_id, entry);
+    });
+    return map;
+  }, [students, isStudentVisible]);
+
+  const rows = coordinators.filter(
+    (c) => !settings.hiddenCoordinators.includes(c.id) && c.name.includes(search.trim())
   );
-  const [editing, setEditing] = useState<Coordinator | null>(null);
-  const [form, setForm] = useState<FormState | null>(null);
 
-  function openEdit(coordinator: Coordinator) {
-    setEditing(coordinator);
-    setForm(toForm(coordinator));
-  }
-
-  function closeEdit() {
-    setEditing(null);
-    setForm(null);
+  function openForm(target: Coordinator | "new") {
+    setEditing(target);
+    setForm(target === "new" ? EMPTY_FORM : toForm(target));
+    setError("");
   }
 
   function set(field: keyof FormState, value: string) {
-    setForm((prev) => prev ? { ...prev, [field]: value } : prev);
+    setForm((prev) => ({ ...prev, [field]: value }));
   }
 
   function handleSave() {
-    if (!editing || !form) return;
-    const coordinator = editing;
-    const changes = {
-      name: form.name || null,
+    if (!editing) return;
+    if (editing === "new" && !form.name.trim()) {
+      setError("יש להזין שם");
+      return;
+    }
+    const target = editing;
+    const data = {
+      name: form.name.trim() || null,
       phone: form.phone || null,
       city: form.city || null,
       email: form.email || null,
@@ -93,20 +127,47 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
       bank: form.bank || null,
       branch_number: form.branch_number ? Number(form.branch_number) : null,
       account_number: form.account_number ? Number(form.account_number) : null,
-      monthly_salary: form.monthly_salary ? Number(form.monthly_salary) : 0,
+      monthly_salary: form.monthly_salary ? Number(form.monthly_salary) : target === "new" ? null : 0,
       notes: form.notes || null,
     };
-    closeEdit();
+    setError("");
+    // The form stays open until the save succeeds, so nothing typed is lost.
     startTransition(async () => {
-      applyOptimistic({ ...coordinator, ...changes, name: changes.name ?? "" });
-      await updateCoordinator(coordinator.id, changes);
-      router.refresh();
+      try {
+        const result =
+          target === "new" ? await createCoordinator(data) : await updateCoordinator(target.id, data);
+        if (result.error) setError(result.error);
+        else setEditing(null);
+      } catch {
+        setError("השמירה נכשלה, אפשר לנסות שוב");
+      }
     });
   }
 
   return (
     <>
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <button
+          onClick={() => openForm("new")}
+          className="flex items-center gap-1.5 text-sm px-4 py-2 bg-[#1e3a5f] text-white rounded-lg hover:bg-[#2d4f7f] transition-colors"
+        >
+          <Plus size={15} />
+          הוספת משפיע
+        </button>
+        <div className="relative">
+          <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="חיפוש שם..."
+            aria-label="חיפוש שם"
+            className="text-sm border border-gray-200 rounded-lg pr-9 pl-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-300 w-48"
+          />
+        </div>
+        <span className="mr-auto text-sm text-gray-500">{rows.length} משפיעים</span>
+      </div>
+
+      <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
@@ -115,19 +176,30 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
               <th className="text-right px-6 py-4 font-semibold text-gray-600">טלפון</th>
               <th className="text-right px-6 py-4 font-semibold text-gray-600">אימייל</th>
               <th className="text-right px-6 py-4 font-semibold text-gray-600">בחורים</th>
+              <th className="text-right px-6 py-4 font-semibold text-gray-600">נוכחות בסדר</th>
               <th className="text-right px-6 py-4 font-semibold text-gray-600">פניות פתוחות</th>
               <th className="px-6 py-4"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {rows.length > 0 ? (
-              rows.map((coordinator) => (
+              rows.map((coordinator) => {
+                const stat = stats.get(coordinator.id);
+                return (
                 <tr
                   key={coordinator.id}
                   className="hover:bg-blue-50/40 transition-colors cursor-pointer"
-                  onClick={() => openEdit(coordinator)}
+                  onClick={() => router.push(`/coordinators/${coordinator.id}`)}
                 >
-                  <td className="px-6 py-4 font-medium text-gray-900">{coordinator.name}</td>
+                  <td className="px-6 py-4 font-medium text-gray-900">
+                    <Link
+                      href={`/coordinators/${coordinator.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="hover:underline"
+                    >
+                      {coordinator.name || <span className="text-gray-400">ללא שם</span>}
+                    </Link>
+                  </td>
                   <td className="px-6 py-4 text-gray-600">
                     {coordinator.city ? (
                       <span className="flex items-center gap-1">
@@ -153,8 +225,15 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
                   </td>
                   <td className="px-6 py-4">
                     <span className="bg-blue-50 text-blue-700 font-semibold text-xs px-2.5 py-1 rounded-full">
-                      {studentCountMap[coordinator.id] ?? 0}
+                      {stat?.count ?? 0}
                     </span>
+                  </td>
+                  <td className="px-6 py-4 text-gray-600">
+                    {stat && stat.exams > 0 ? (
+                      `${Math.round((stat.sedarim / stat.exams) * 100)}%`
+                    ) : (
+                      <span className="text-gray-300">—</span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     {(inquiryCountMap[coordinator.id] ?? 0) > 0 ? (
@@ -166,20 +245,21 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
                     )}
                   </td>
                   <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
-                    <Link
-                      href={`/coordinators/${coordinator.id}`}
+                    <button
+                      onClick={() => openForm(coordinator)}
                       className="flex items-center gap-1 text-blue-600 hover:text-blue-800 font-medium text-xs"
                     >
-                      פרופיל
-                      <ChevronLeft size={14} />
-                    </Link>
+                      <Pencil size={13} />
+                      עריכה
+                    </button>
                   </td>
                 </tr>
-              ))
+                );
+              })
             ) : (
               <tr>
-                <td colSpan={7} className="px-6 py-16 text-center text-gray-400">
-                  אין משפיעים במערכת
+                <td colSpan={8} className="px-6 py-16 text-center text-gray-400">
+                  אין משפיעים להצגה
                 </td>
               </tr>
             )}
@@ -187,10 +267,10 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
         </table>
       </div>
 
-      {editing && form && (
+      {editing && (
         <EditModal
-          title={`עריכת ${editing.name}`}
-          onClose={closeEdit}
+          title={editing === "new" ? "הוספת משפיע" : `עריכת ${editing.name}`}
+          onClose={() => setEditing(null)}
           onSave={handleSave}
           isSaving={isPending}
         >
@@ -287,6 +367,7 @@ export default function CoordinatorsTable({ coordinators, studentCountMap, inqui
               />
             </div>
           </div>
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         </EditModal>
       )}
     </>

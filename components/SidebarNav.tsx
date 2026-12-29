@@ -12,6 +12,7 @@ import {
   Settings,
   TableProperties,
   CreditCard,
+  Users,
 } from "lucide-react";
 
 // Server components can't hand a component down as a prop, so items carry an
@@ -25,6 +26,7 @@ const ICONS = {
   inquiries: MessageSquare,
   finances: Wallet,
   nedarim: CreditCard,
+  coordinators: Users,
   management: Settings,
 } as const;
 
@@ -86,12 +88,17 @@ export function NavList({ pathname }: { pathname: string | null }) {
   );
 }
 
-export function AdminNavItem({ pathname }: { pathname: string | null }) {
-  return <NavItem href="/management" label="ניהול" icon="management" pathname={pathname} />;
+export function AdminNavItems({ pathname }: { pathname: string | null }) {
+  return (
+    <>
+      <NavItem href="/coordinators" label="משפיעים" icon="coordinators" pathname={pathname} />
+      <NavItem href="/management" label="ניהול" icon="management" pathname={pathname} />
+    </>
+  );
 }
 
-export function ActiveAdminNavItem() {
-  return <AdminNavItem pathname={usePathname()} />;
+export function ActiveAdminNavItems() {
+  return <AdminNavItems pathname={usePathname()} />;
 }
 
 export default function SidebarNav() {

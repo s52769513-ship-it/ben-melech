@@ -1,6 +1,6 @@
 import { UserCircle } from "lucide-react";
 import SidebarAdminTools from "@/components/SidebarAdminTools";
-import { ActiveAdminNavItem } from "@/components/SidebarNav";
+import { ActiveAdminNavItems } from "@/components/SidebarNav";
 import { getSession } from "@/lib/auth";
 import { getCoordinator } from "@/lib/airtable/db";
 
@@ -38,7 +38,7 @@ export function SidebarUserFallback() {
 export async function SidebarAdminNav() {
   const coordinatorId = await getSession().catch(() => null);
   if (coordinatorId !== "ADMIN") return null;
-  return <ActiveAdminNavItem />;
+  return <ActiveAdminNavItems />;
 }
 
 export async function SidebarAdminSettings() {
